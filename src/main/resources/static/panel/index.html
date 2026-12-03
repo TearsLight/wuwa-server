@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <title>服务端控制面板</title>
+    <link rel="stylesheet" href="/panel/styles.css">
+    <script src="/panel/app.js" defer></script>
+</head>
+<body>
+    <div class="ambient ambient-one"></div>
+    <div class="ambient ambient-two"></div>
+
+    <header class="topbar">
+        <a class="brand" href="/" aria-label="返回控制面板首页">
+            <span class="brand-mark" aria-hidden="true">W</span>
+            <span><strong>WUWA SERVER</strong><small>LOCAL CONTROL PLANE</small></span>
+        </a>
+        <div class="node-state"><span></span> 控制面板在线 · 8800</div>
+    </header>
+
+    <main>
+        <section id="auth-view" class="auth-layout">
+            <div class="intro">
+                <p class="intro-copy">注册后由 PostgreSQL 分配唯一 UID。账户、玩家身份和最后场景保持同步，密码仅保存 BCrypt 哈希。</p>
+                <div class="route-line" aria-label="服务链路">
+                    <span>WEB</span><i></i><span>POSTGRESQL</span><i></i><span>GAME</span>
+                </div>
+            </div>
+
+            <section class="auth-card" aria-labelledby="auth-heading">
+                <div class="card-number">01 / IDENTITY</div>
+                <div class="tabs" role="tablist" aria-label="账户操作">
+                    <button id="login-tab" class="tab active" type="button" role="tab" aria-selected="true">登录</button>
+                    <button id="register-tab" class="tab" type="button" role="tab" aria-selected="false">注册</button>
+                </div>
+
+                <form id="login-form" class="auth-form" novalidate>
+                    <div class="form-heading">
+                        <h2 id="auth-heading">欢迎回来</h2>
+                    </div>
+                    <label><span>邮箱</span><input name="email" type="email" autocomplete="email" maxlength="320" placeholder="name@example.com" required></label>
+                    <label><span>密码</span><input name="password" type="password" autocomplete="current-password" placeholder="输入密码" required></label>
+                    <p class="form-message" role="alert"></p>
+                    <button class="primary-button" type="submit"><span>登录控制面板</span><b aria-hidden="true">→</b></button>
+                </form>
+
+                <form id="register-form" class="auth-form hidden" novalidate>
+                    <div class="form-heading">
+                        <h2>创建账户</h2>
+                        <p>注册成功后会同时创建玩家档案并分配唯一 UID。</p>
+                    </div>
+                    <label><span>邮箱</span><input name="email" type="email" autocomplete="email" maxlength="320" placeholder="name@example.com" required></label>
+                    <label><span>密码</span><input name="password" type="password" autocomplete="new-password" minlength="8" placeholder="至少 8 个字符" required></label>
+                    <label><span>确认密码</span><input name="confirmPassword" type="password" autocomplete="new-password" minlength="8" placeholder="再次输入密码" required></label>
+                    <p class="form-message" role="alert"></p>
+                    <button class="primary-button" type="submit"><span>注册并分配 UID</span><b aria-hidden="true">→</b></button>
+                </form>
+            </section>
+        </section>
+
+        <section id="dashboard-view" class="dashboard hidden">
+            <div class="dashboard-heading">
+                <div>
+                    <p class="eyebrow">ACCOUNT CONNECTED</p>
+                    <h1>服务端控制面板</h1>
+                </div>
+                <button id="logout-button" class="ghost-button" type="button">退出登录</button>
+            </div>
+
+            <div class="status-grid">
+                <article class="status-card accent-card">
+                    <div class="status-index">01</div><span class="status-label">账户状态</span>
+                    <strong>已连接</strong><p id="account-email">—</p>
+                </article>
+                <article class="status-card">
+                    <div class="status-index">02</div><span class="status-label">数据持久化</span>
+                    <strong>PostgreSQL</strong><p><span class="live-dot"></span> 玩家、场景与坐标同步</p>
+                </article>
+                <article class="status-card">
+                    <div class="status-index">03</div><span class="status-label">游戏网关</span>
+                    <strong>13100 / UDP</strong><p id="gateway-status">正在检查 Java 原生网关…</p>
+                </article>
+            </div>
+
+            <section class="identity-panel">
+                <span>当前身份</span><h2 id="identity-email">—</h2>
+                <p>该 UID 由数据库唯一分配。Java 网关直接消费数据库登录票据；现有基础信息、场景与资产兼容快照仍可导入 PostgreSQL。</p>
+            </section>
+
+            <section class="asset-panel" aria-labelledby="asset-heading">
+                <div class="asset-heading">
+                    <div>
+                        <span>PLAYER ASSETS / POSTGRESQL</span>
+                        <h2 id="asset-heading">玩家核心资产</h2>
+                        <p id="asset-meta">正在读取数据库快照…</p>
+                    </div>
+                    <button id="refresh-assets" class="ghost-button" type="button">刷新资产</button>
+                </div>
+                <div class="asset-stats">
+                    <div><strong id="role-count">—</strong><span>角色</span></div>
+                    <div><strong id="weapon-count">—</strong><span>武器</span></div>
+                    <div><strong id="item-count">—</strong><span>物品种类</span></div>
+                    <div><strong id="echo-count">—</strong><span>声骸</span></div>
+                    <div><strong id="gacha-count">—</strong><span>抽卡记录</span></div>
+                    <div><strong id="asset-revision">—</strong><span>资产版本</span></div>
+                </div>
+                <div class="asset-columns">
+                    <article><h3>货币</h3><div id="currency-list" class="asset-list"></div></article>
+                    <article><h3>当前编队</h3><div id="formation-list" class="asset-list"></div></article>
+                    <article><h3>角色预览</h3><div id="role-list" class="asset-list"></div></article>
+                    <article><h3>物品预览</h3><div id="item-list" class="asset-list"></div></article>
+                    <article><h3>声骸装备</h3><div id="echo-list" class="asset-list"></div></article>
+                    <article><h3>声骸预设</h3><div id="echo-preset-list" class="asset-list"></div></article>
+                    <article>
+                        <h3>声骸装备操作</h3>
+                        <form id="echo-equip-form" class="compact-form">
+                            <input name="roleId" type="number" min="1" placeholder="角色 ID" required>
+                            <input name="slot" type="number" min="0" max="4" placeholder="槽位 0-4" required>
+                            <input name="echoUid" type="number" min="1" placeholder="声骸 UID" required>
+                            <button class="ghost-button" type="submit">装备</button>
+                        </form>
+                        <p id="echo-action-message" class="action-message"></p>
+                    </article>
+                    <article>
+                        <h3>抽卡事务验证</h3>
+                        <form id="gacha-form" class="compact-form">
+                            <input name="gachaId" type="number" min="1" value="2" placeholder="卡池 ID" required>
+                            <select name="times"><option value="1">单抽</option><option value="10">十连</option></select>
+                            <button class="ghost-button" type="submit">执行抽卡</button>
+                        </form>
+                        <p id="gacha-action-message" class="action-message"></p>
+                    </article>
+                    <article><h3>共享保底</h3><div id="gacha-state-list" class="asset-list"></div></article>
+                    <article><h3>最近抽卡</h3><div id="gacha-history-list" class="asset-list"></div></article>
+                </div>
+            </section>
+
+            <section class="asset-panel" aria-labelledby="progress-heading">
+                <div class="asset-heading">
+                    <div>
+                        <span>WORLD PROGRESS / POSTGRESQL</span>
+                        <h2 id="progress-heading">任务、引导与世界进度</h2>
+                        <p id="progress-meta">正在读取世界进度…</p>
+                    </div>
+                    <button id="refresh-progress" class="ghost-button" type="button">刷新进度</button>
+                </div>
+                <div class="asset-stats">
+                    <div><strong id="quest-count">—</strong><span>任务</span></div>
+                    <div><strong id="guide-count">—</strong><span>引导</span></div>
+                    <div><strong id="flow-count">—</strong><span>Flow</span></div>
+                    <div><strong id="map-mark-count">—</strong><span>地图标记</span></div>
+                    <div><strong id="teleporter-count">—</strong><span>已使用传送点</span></div>
+                    <div><strong id="reward-count">—</strong><span>任务奖励</span></div>
+                    <div><strong id="progress-revision">—</strong><span>进度版本</span></div>
+                </div>
+                <div class="asset-columns">
+                    <article><h3>最后场景</h3><div id="last-scene-list" class="asset-list"></div></article>
+                    <article><h3>引导进度</h3><div id="guide-progress-list" class="asset-list"></div></article>
+                    <article><h3>Flow 进度</h3><div id="flow-progress-list" class="asset-list"></div></article>
+                    <article><h3>地图标记</h3><div id="map-progress-list" class="asset-list"></div></article>
+                    <article><h3>传送点</h3><div id="teleporter-progress-list" class="asset-list"></div></article>
+                    <article><h3>任务进度</h3><div id="quest-progress-list" class="asset-list"></div></article>
+                    <article><h3>任务奖励记录</h3><div id="quest-reward-list" class="asset-list"></div></article>
+                </div>
+            </section>
+        </section>
+    </main>
+
+    <aside id="uid-badge" class="uid-badge hidden" aria-live="polite">
+        <span>PLAYER UID</span><strong id="uid-value">—</strong>
+    </aside>
+
+    <footer><span>WUWA SERVER · JAVA 21</span><span>CONTROL PLANE / LOCAL</span></footer>
+</body>
+</html>

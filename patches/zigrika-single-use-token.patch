@@ -1,0 +1,50 @@
+diff --git a/gamesv/src/fs/Account.zig b/gamesv/src/fs/Account.zig
+--- a/gamesv/src/fs/Account.zig
++++ b/gamesv/src/fs/Account.zig
+@@ -40,6 +40,27 @@ pub fn loadOrCreate(arena: Allocator, fs: *FileSystem, name: []const u8) !Account {
+     }
+ }
+ 
++pub fn loadExistingAndConsume(arena: Allocator, fs: *FileSystem, token: []const u8) !Account {
++    const log = std.log.scoped(.account_load);
++
++    if (token.len != 64) return error.InvalidLoginToken;
++    for (token) |character| {
++        if (!std.ascii.isDigit(character) and !(character >= 'a' and character <= 'f')) {
++            return error.InvalidLoginToken;
++        }
++    }
++
++    const account_file_path = try std.fmt.allocPrint(arena, "account/link/{s}", .{token});
++    const account_data = (try fs.readFile(arena, account_file_path)) orelse return error.InvalidLoginToken;
++    const account = file_util.parseZon(Account, arena, account_data, account_file_path) catch {
++        log.err("login token mapping is corrupted", .{});
++        try fs.deleteFile(account_file_path);
++        return error.Corrupted;
++    };
++    try fs.deleteFile(account_file_path);
++    return account;
++}
++
+ pub fn syncLoginSexForPlayer(arena: Allocator, fs: *FileSystem, player_id: i32, sex: i32) !void {
+     const link_dir = try fs.readDir("account/link") orelse return;
+     defer link_dir.deinit();
+diff --git a/gamesv/src/network/handlers/auth.zig b/gamesv/src/network/handlers/auth.zig
+--- a/gamesv/src/network/handlers/auth.zig
++++ b/gamesv/src/network/handlers/auth.zig
+@@ -133,9 +133,12 @@ pub fn handleLoginRequest(ac: AuthContext(pb.LoginRequest), arena: Allocator, fs:
+ 
+     // Java HTTP login issues a filesystem-safe token and writes its UID mapping
+     // into account/link. Prefer that bridge key; retain Account for compatibility
+-    // with legacy login servers that do not issue a token.
+-    const account_key = if (ac.request.Token.len != 0) ac.request.Token else ac.request.Account;
+-    const account = try Account.loadOrCreate(arena, fs, account_key);
++    // with legacy login servers that do not issue a token. Token mappings are
++    // consumed exactly once; a missing token must never create a new UID.
++    const account = if (ac.request.Token.len != 0)
++        try Account.loadExistingAndConsume(arena, fs, ac.request.Token)
++    else
++        try Account.loadOrCreate(arena, fs, ac.request.Account);
+     ac.player_id.* = account.player_id;
+ 
+     try ac.respond(gpa, io, pb.LoginResponse{
