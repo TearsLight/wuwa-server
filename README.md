@@ -15,7 +15,7 @@
 
 - JDK 21
 - PostgreSQL
-- `data/` 目录（**必需**，不随仓库提交）：
+- `data/` 目录（**必需**，不随仓库提交，待项目稳定后提供此些文件的压缩包）：
   - `data/BinData/`：3.7 BinData
   - `data/cfg/`：客户端配置 `index/`、`key`、`iv`
 
