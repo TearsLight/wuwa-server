@@ -1,6 +1,6 @@
 # wuwa-server
 
-《鸣潮》的本地/私人服务端（可能适配其他版本），使用 **Java 21 + Spring Boot** 重写原 Zig 实现[zigrika](https://github.com/shilonyin/zigrika)。
+《鸣潮》的本地/私人服务端（当前3.7版本，可能适配其他版本），使用 **Java 21 + Spring Boot** 重写原 Zig 实现[zigrika](https://github.com/shilonyin/zigrika)。
 协议、KCP 网关、登录、配置下发、玩家数据与 GM 管理面板均由本项目独立实现，运行时不依赖 Zig。
 
 当前版本：`0.1.0-SNAPSHOT`
