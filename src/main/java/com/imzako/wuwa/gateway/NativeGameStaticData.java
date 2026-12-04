@@ -32,6 +32,7 @@ final class NativeGameStaticData {
     private final List<Integer> mapBlockIds;
     private final List<Integer> exploreProgressRewardIds;
     private final List<Integer> infraV2TreeIds;
+    private final List<Integer> forgeFormulaIds;
     private final Map<Integer, Integer> countryExploreLevels;
     private final Map<Integer, List<Integer>> roleSkillIds;
     private final int maxCalabashCost;
@@ -55,6 +56,14 @@ final class NativeGameStaticData {
                 binData.resolve("ExploreProgressReward.json"),
                 "Id");
         infraV2TreeIds = integerColumn(objectMapper, binData.resolve("InfrV2TreeBuild.json"), "Id");
+        forgeFormulaIds = java.util.stream.StreamSupport.stream(
+                        array(objectMapper, binData.resolve("ForgeFormula.json")).spliterator(), false)
+                .filter(node -> node.path("Unlock").asBoolean(false))
+                .map(node -> node.path("Id").asInt())
+                .filter(id -> id > 0)
+                .distinct()
+                .sorted()
+                .toList();
 
         Map<Integer, Integer> levels = new LinkedHashMap<>();
         for (JsonNode node : array(objectMapper, binData.resolve("ExploreReward.json"))) {
@@ -159,6 +168,10 @@ final class NativeGameStaticData {
 
     List<Integer> infraV2TreeIds() {
         return infraV2TreeIds;
+    }
+
+    List<Integer> forgeFormulaIds() {
+        return forgeFormulaIds;
     }
 
     Map<Integer, Integer> countryExploreLevels() {

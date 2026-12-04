@@ -7,6 +7,7 @@ import java.nio.channels.DatagramChannel;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -18,6 +19,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.imzako.wuwa.assets.AssetException;
+import com.imzako.wuwa.assets.AssetTransactionService;
 import com.imzako.wuwa.assets.GachaStaticData;
 import com.imzako.wuwa.assets.GachaTransactionService;
 
@@ -81,6 +83,10 @@ final class NativeGameSession implements AutoCloseable {
     private static final int UPDATE_VOXEL_ENV_RESPONSE = 21932;
     private static final int ADVENTURE_MANUAL_REQUEST = 26238;
     private static final int ADVENTURE_MANUAL_RESPONSE = 23292;
+    private static final int ADVENTURE_MANUAL_DATA_REQUEST = 29621;
+    private static final int ADVENTURE_MANUAL_DATA_RESPONSE = 17876;
+    private static final int WEEKLY_FRAMEWORK_INFO_REQUEST = 16625;
+    private static final int WEEKLY_FRAMEWORK_INFO_RESPONSE = 19130;
     private static final int TOWER_REQUEST = 20908;
     private static final int TOWER_RESPONSE = 16485;
     private static final int TELEPORT_DATA_REQUEST = 22238;
@@ -93,6 +99,12 @@ final class NativeGameSession implements AutoCloseable {
     private static final int TIME_CHECK_RESPONSE = 17250;
     private static final int PRIVATE_CHAT_DATA_REQUEST = 16343;
     private static final int PRIVATE_CHAT_DATA_RESPONSE = 19466;
+    private static final int PRIVATE_CHAT_HISTORY_REQUEST = 23362;
+    private static final int PRIVATE_CHAT_HISTORY_RESPONSE = 29725;
+    private static final int PRIVATE_CHAT_HISTORY_NOTIFY = 24594;
+    private static final int PRIVATE_CHAT_REQUEST = 23483;
+    private static final int PRIVATE_CHAT_RESPONSE = 16640;
+    private static final int PRIVATE_MESSAGE_NOTIFY = 24284;
     private static final int TUTORIAL_UNLOCK_REQUEST = 26906;
     private static final int TUTORIAL_UNLOCK_RESPONSE = 21973;
     private static final int PAY_INFO_REQUEST = 18331;
@@ -147,6 +159,13 @@ final class NativeGameSession implements AutoCloseable {
     private static final int DARK_COAST_DELIVERY_RESPONSE = 20782;
     private static final int INFR_V2_INFO_REQUEST = 21305;
     private static final int INFR_V2_INFO_RESPONSE = 17321;
+    private static final int FORGE_INFO_REQUEST = 23896;
+    private static final int FORGE_INFO_RESPONSE = 28293;
+    private static final int UPDATE_FORMATION_REQUEST = 18636;
+    private static final int UPDATE_FORMATION_RESPONSE = 25651;
+    private static final int UPDATE_GROUP_FORMATION_NOTIFY = 17286;
+    private static final int ENTITY_ADD_NOTIFY = 25185;
+    private static final int ENTITY_REMOVE_NOTIFY = 17769;
     private static final int GACHA_INFO_REQUEST = 28888;
     private static final int GACHA_INFO_RESPONSE = 18695;
     private static final int GACHA_REQUEST = 25270;
@@ -161,6 +180,9 @@ final class NativeGameSession implements AutoCloseable {
     private static final int ERR_GACHA_POOL_NOT_BELONG_TO_GACHA = 1_400_035;
     private static final int ERR_GACHA_TIMES_NOT_SUPPORTED = 1_400_037;
     private static final int ERR_COUPON_NOT_ENOUGH = 1_400_068;
+    private static final int ERR_FORMATION_UNKNOWN = 300_005;
+    private static final int CHAT_BOT_UID = 1337;
+    private static final String CHAT_BOT_GREETING = "use \"help\" to get a list of commands.";
 
     private static final int[] EMPTY_INITIAL_PUSHES = {
             18981, 22077, 27555, 15335, 19044,
@@ -358,6 +380,11 @@ final class NativeGameSession implements AutoCloseable {
                     request.rpcId(),
                     ADVENTURE_MANUAL_RESPONSE,
                     ProtoWire.writer().message(13, new byte[0]).toByteArray());
+            case ADVENTURE_MANUAL_DATA_REQUEST -> respond(
+                    request.rpcId(),
+                    ADVENTURE_MANUAL_DATA_RESPONSE,
+                    ProtoWire.writer().message(1, new byte[0]).toByteArray());
+            case WEEKLY_FRAMEWORK_INFO_REQUEST -> handleWeeklyFrameworkInfo(request);
             case TOWER_REQUEST -> respond(
                     request.rpcId(),
                     TOWER_RESPONSE,
@@ -368,12 +395,12 @@ final class NativeGameSession implements AutoCloseable {
             case WEAPON_ITEM_REQUEST -> handleWeaponItems(request);
             case PHANTOM_ITEM_REQUEST -> handlePhantomItems(request);
             case GET_FORMATION_DATA_REQUEST -> handleFormationData(request);
+            case UPDATE_FORMATION_REQUEST -> handleUpdateFormation(request);
             case ENERGY_SYNC_REQUEST -> handleEnergySync(request);
             case TIME_CHECK_REQUEST -> handleTimeCheck(request);
-            case PRIVATE_CHAT_DATA_REQUEST -> respond(
-                    request.rpcId(),
-                    PRIVATE_CHAT_DATA_RESPONSE,
-                    ProtoWire.writer().bool(12, true).toByteArray());
+            case PRIVATE_CHAT_DATA_REQUEST -> handlePrivateChatData(request);
+            case PRIVATE_CHAT_HISTORY_REQUEST -> handlePrivateChatHistory(request);
+            case PRIVATE_CHAT_REQUEST -> handlePrivateChat(request);
             case TUTORIAL_UNLOCK_REQUEST -> handleTutorialUnlock(request);
             case PAY_INFO_REQUEST -> respond(
                     request.rpcId(),
@@ -408,6 +435,7 @@ final class NativeGameSession implements AutoCloseable {
             case TOWER_SEASON_UPDATE_REQUEST -> handleTowerSeasonUpdate(request);
             case DARK_COAST_DELIVERY_REQUEST -> handleDarkCoastDelivery(request);
             case INFR_V2_INFO_REQUEST -> handleInfrV2Info(request);
+            case FORGE_INFO_REQUEST -> handleForgeInfo(request);
             case GACHA_INFO_REQUEST -> handleGachaInfo(request);
             case GACHA_REQUEST -> handleGacha(request);
             case GACHA_USE_POOL_REQUEST -> handleGachaUsePool(request);
@@ -894,6 +922,145 @@ final class NativeGameSession implements AutoCloseable {
         respond(request.rpcId(), GET_FORMATION_DATA_RESPONSE, response);
     }
 
+    private void handleWeeklyFrameworkInfo(GameFrame request) throws IOException {
+        long beginTime = Instant.now().toEpochMilli();
+        ProtoWire.Writer framework = ProtoWire.writer()
+                .integer(1, 1)
+                .integer(3, beginTime)
+                .integer(4, beginTime + 604_800_000L)
+                .integer(7, 1);
+        for (int score = 1_000; score <= 6_000; score += 1_000) {
+            framework.integer(5, score);
+        }
+        respond(
+                request.rpcId(),
+                WEEKLY_FRAMEWORK_INFO_RESPONSE,
+                ProtoWire.writer().message(5, framework.toByteArray()).toByteArray());
+    }
+
+    private void handleUpdateFormation(GameFrame request) throws IOException {
+        if (playerUid == null || playerSnapshot == null) {
+            respond(
+                    request.rpcId(),
+                    UPDATE_FORMATION_RESPONSE,
+                    ProtoWire.writer().integer(1, ERR_FORMATION_UNKNOWN).toByteArray());
+            return;
+        }
+
+        List<AssetTransactionService.FormationChange> changes = new ArrayList<>();
+        try {
+            for (byte[] formation : ProtoWire.messages(request.payload(), 12)) {
+                int formationId = Math.toIntExact(ProtoWire.integer(formation, 1));
+                List<Integer> roleIds = ProtoWire.integers(formation, 3).stream()
+                        .map(Math::toIntExact)
+                        .toList();
+                int currentRoleId = Math.toIntExact(ProtoWire.integer(formation, 2));
+                if (roleIds.isEmpty()) {
+                    currentRoleId = 0;
+                } else if (!roleIds.contains(currentRoleId)) {
+                    currentRoleId = roleIds.getFirst();
+                }
+                changes.add(new AssetTransactionService.FormationChange(
+                        formationId - 1,
+                        ProtoWire.string(formation, 5),
+                        currentRoleId,
+                        ProtoWire.integer(formation, 4) != 0,
+                        roleIds));
+            }
+        } catch (RuntimeException exception) {
+            log.warn("GAME_UDP_FORMATION_MALFORMED uid={}", playerUid, exception);
+            respond(
+                    request.rpcId(),
+                    UPDATE_FORMATION_RESPONSE,
+                    ProtoWire.writer().integer(1, ERR_FORMATION_UNKNOWN).toByteArray());
+            return;
+        }
+
+        NativePlayerSnapshotService.PlayerSnapshot previous = playerSnapshot;
+        try {
+            playerSnapshots.updateFormations(playerUid, changes);
+            playerSnapshot = playerSnapshots.load(playerUid);
+            pushFormationEntityChanges(previous, playerSnapshot);
+            push(UPDATE_GROUP_FORMATION_NOTIFY, groupFormation(playerSnapshot));
+            push(UPDATE_FORMATION_NOTIFY, updateFormation(playerSnapshot));
+            respond(request.rpcId(), UPDATE_FORMATION_RESPONSE, new byte[0]);
+        } catch (AssetException exception) {
+            log.warn(
+                    "GAME_UDP_FORMATION_REJECTED uid={} code={} message={}",
+                    playerUid,
+                    exception.code(),
+                    exception.getMessage());
+            respond(
+                    request.rpcId(),
+                    UPDATE_FORMATION_RESPONSE,
+                    ProtoWire.writer().integer(1, ERR_FORMATION_UNKNOWN).toByteArray());
+        }
+    }
+
+    private void pushFormationEntityChanges(
+            NativePlayerSnapshotService.PlayerSnapshot previous,
+            NativePlayerSnapshotService.PlayerSnapshot current) throws IOException {
+        Set<Long> previousEntities = new LinkedHashSet<>();
+        for (NativePlayerSnapshotService.FightRole role : previous.roles()) {
+            if (role.entityId() > 0) {
+                previousEntities.add(role.entityId());
+            }
+        }
+
+        Set<Long> currentEntities = new LinkedHashSet<>();
+        for (NativePlayerSnapshotService.FightRole role : current.roles()) {
+            if (role.entityId() > 0) {
+                currentEntities.add(role.entityId());
+            }
+        }
+
+        ProtoWire.Writer removed = ProtoWire.writer().bool(4, true);
+        int removedCount = 0;
+        for (long entityId : previousEntities) {
+            if (!currentEntities.contains(entityId)) {
+                removed.message(5, ProtoWire.writer().integer(1, entityId).toByteArray());
+                removedCount++;
+            }
+        }
+        if (removedCount != 0) {
+            push(ENTITY_REMOVE_NOTIFY, removed.toByteArray());
+        }
+
+        ProtoWire.Writer added = ProtoWire.writer();
+        int addedCount = 0;
+        for (NativePlayerSnapshotService.FightRole role : current.roles()) {
+            if (role.entityId() > 0 && !previousEntities.contains(role.entityId())) {
+                added.message(6, roleEntity(current, role));
+                addedCount++;
+            }
+        }
+        if (addedCount != 0) {
+            push(ENTITY_ADD_NOTIFY, added.toByteArray());
+        }
+    }
+
+    private static byte[] groupFormation(NativePlayerSnapshotService.PlayerSnapshot snapshot) {
+        ProtoWire.Writer fightRoles = ProtoWire.writer()
+                .integer(1, 1)
+                .integer(3, snapshot.currentRole());
+        for (NativePlayerSnapshotService.FightRole role : snapshot.roles()) {
+            if (role.entityId() <= 0) {
+                continue;
+            }
+            fightRoles.message(2, ProtoWire.writer()
+                    .integer(1, role.roleId())
+                    .integer(2, role.entityId())
+                    .bool(3, role.onStageWithoutControl())
+                    .toByteArray());
+        }
+        byte[] group = ProtoWire.writer()
+                .integer(1, snapshot.uid())
+                .message(2, fightRoles.toByteArray())
+                .integer(3, 1)
+                .toByteArray();
+        return ProtoWire.writer().message(2, group).toByteArray();
+    }
+
     private void handleEnergySync(GameFrame request) throws IOException {
         ProtoWire.Writer response = ProtoWire.writer();
         for (long energyType : ProtoWire.integers(request.payload(), 10)) {
@@ -917,6 +1084,47 @@ final class NativeGameSession implements AutoCloseable {
                 .integer(1, currentFlowTimestamp())
                 .toByteArray();
         respond(request.rpcId(), TIME_CHECK_RESPONSE, response);
+    }
+
+    private void handlePrivateChatData(GameFrame request) throws IOException {
+        byte[] history = ProtoWire.writer()
+                .integer(1, CHAT_BOT_UID)
+                .message(2, chatBotGreeting())
+                .integer(4, 1)
+                .toByteArray();
+        push(
+                PRIVATE_CHAT_HISTORY_NOTIFY,
+                ProtoWire.writer().message(11, history).toByteArray());
+        respond(
+                request.rpcId(),
+                PRIVATE_CHAT_DATA_RESPONSE,
+                ProtoWire.writer().bool(12, true).toByteArray());
+    }
+
+    private void handlePrivateChatHistory(GameFrame request) throws IOException {
+        if (ProtoWire.integer(request.payload(), 9) == CHAT_BOT_UID) {
+            push(
+                    PRIVATE_MESSAGE_NOTIFY,
+                    ProtoWire.writer().message(2, chatBotGreeting()).toByteArray());
+        }
+        respond(request.rpcId(), PRIVATE_CHAT_HISTORY_RESPONSE, new byte[0]);
+    }
+
+    private void handlePrivateChat(GameFrame request) throws IOException {
+        respond(
+                request.rpcId(),
+                PRIVATE_CHAT_RESPONSE,
+                ProtoWire.writer()
+                        .integer(7, ProtoWire.integer(request.payload(), 8))
+                        .string(1, ProtoWire.string(request.payload(), 15))
+                        .toByteArray());
+    }
+
+    private static byte[] chatBotGreeting() {
+        return ProtoWire.writer()
+                .integer(1, CHAT_BOT_UID)
+                .string(3, CHAT_BOT_GREETING)
+                .toByteArray();
     }
 
     private void handleTutorialUnlock(GameFrame request) throws IOException {
@@ -1189,6 +1397,19 @@ final class NativeGameSession implements AutoCloseable {
                 request.rpcId(),
                 INFR_V2_INFO_RESPONSE,
                 ProtoWire.writer().message(9, infrInfo).toByteArray());
+    }
+
+    private void handleForgeInfo(GameFrame request) throws IOException {
+        ProtoWire.Writer response = ProtoWire.writer();
+        for (int formulaId : staticData.forgeFormulaIds()) {
+            response.message(2, ProtoWire.writer()
+                    .integer(1, formulaId)
+                    .toByteArray());
+            response.message(14, ProtoWire.writer()
+                    .integer(1, formulaId)
+                    .toByteArray());
+        }
+        respond(request.rpcId(), FORGE_INFO_RESPONSE, response.toByteArray());
     }
 
     private void handleGachaInfo(GameFrame request) throws IOException {
@@ -1666,7 +1887,7 @@ final class NativeGameSession implements AutoCloseable {
 
     private static byte[] updateFormation(NativePlayerSnapshotService.PlayerSnapshot snapshot) {
         ProtoWire.Writer formation = ProtoWire.writer()
-                .integerPresent(1, snapshot.formationIndex())
+                .integer(1, snapshot.formationIndex() + 1)
                 .integer(2, snapshot.currentRole())
                 .bool(4, true);
         for (NativePlayerSnapshotService.FightRole role : snapshot.roles()) {
@@ -1700,7 +1921,7 @@ final class NativeGameSession implements AutoCloseable {
 
     private static byte[] fightFormation(NativePlayerSnapshotService.PlayerSnapshot snapshot) {
         ProtoWire.Writer formation = ProtoWire.writer()
-                .integerPresent(1, snapshot.formationIndex())
+                .integer(1, snapshot.formationIndex() + 1)
                 .integer(2, snapshot.currentRole())
                 .bool(4, true);
         for (NativePlayerSnapshotService.FightRole role : snapshot.roles()) {

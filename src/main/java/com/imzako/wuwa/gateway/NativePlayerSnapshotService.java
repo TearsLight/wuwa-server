@@ -435,6 +435,10 @@ public class NativePlayerSnapshotService {
         assetTransactions.switchCurrentRole(uid, formationIndex, roleId);
     }
 
+    void updateFormations(long uid, List<AssetTransactionService.FormationChange> changes) {
+        assetTransactions.updateNativeFormations(uid, changes);
+    }
+
     void trackMapMark(long uid, int markId) {
         database.insertInto(MAP_TRACKING)
                 .columns(INSERT_TRACK_PLAYER_UID, INSERT_TRACK_MARK_ID)

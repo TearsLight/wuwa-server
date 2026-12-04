@@ -6,6 +6,7 @@ import static org.jooq.impl.DSL.table;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -318,6 +319,117 @@ public class AssetTransactionService {
         });
     }
 
+    /**
+     * Applies the native client's complete formation update. Protocol formation
+     * ids are converted to zero-based database indexes by the gateway before
+     * reaching this method.
+     */
+    public void updateNativeFormations(long uid, List<FormationChange> changes) {
+        if (changes == null || changes.isEmpty()) {
+            throw badRequest("INVALID_FORMATION", "编队更新不能为空");
+        }
+        if (changes.stream().filter(FormationChange::current).count() > 1) {
+            throw badRequest("INVALID_CURRENT_FORMATION", "只能有一个当前编队");
+        }
+        for (FormationChange change : changes) {
+            if (change.index() < 0 || change.index() > 19
+                    || change.roleIds() == null || change.roleIds().size() > 3) {
+                throw badRequest("INVALID_FORMATION", "编队编号应为 0-19，且最多包含 3 个角色");
+            }
+            Set<Integer> unique = new LinkedHashSet<>(change.roleIds());
+            if (unique.size() != change.roleIds().size()
+                    || change.roleIds().stream().anyMatch(roleId -> roleId == null || roleId <= 0)) {
+                throw badRequest("INVALID_FORMATION_ROLES", "编队角色必须有效且不能重复");
+            }
+            if (!change.roleIds().isEmpty() && !change.roleIds().contains(change.currentRoleId())) {
+                throw badRequest("INVALID_CURRENT_ROLE", "当前角色必须位于编队中");
+            }
+            if (change.current() && change.roleIds().isEmpty()) {
+                throw badRequest("INVALID_CURRENT_FORMATION", "当前编队不能为空");
+            }
+        }
+
+        database.transaction(configuration -> {
+            DSLContext transaction = configuration.dsl();
+            ensurePlayer(transaction, uid);
+
+            Set<Integer> requestedRoles = new LinkedHashSet<>();
+            changes.forEach(change -> requestedRoles.addAll(change.roleIds()));
+            int owned = requestedRoles.isEmpty()
+                    ? 0
+                    : transaction.fetchCount(transaction.selectOne()
+                            .from(ROLES)
+                            .where(PLAYER_UID.eq(uid).and(ROLE_ID.in(requestedRoles))));
+            if (owned != requestedRoles.size()) {
+                throw badRequest("FORMATION_ROLE_NOT_FOUND", "编队包含未拥有的角色");
+            }
+
+            Map<Integer, Long> knownEntityIds = new LinkedHashMap<>();
+            transaction.select(ROLE_ID, ENTITY_ID)
+                    .from(FORMATION_SLOTS)
+                    .where(PLAYER_UID.eq(uid).and(ENTITY_ID.gt(4L)))
+                    .fetch()
+                    .forEach(record -> knownEntityIds.merge(
+                            record.get(ROLE_ID), record.get(ENTITY_ID), Math::max));
+            Long largest = transaction.select(ENTITY_ID)
+                    .from(FORMATION_SLOTS)
+                    .where(PLAYER_UID.eq(uid).and(ENTITY_ID.gt(4L)))
+                    .orderBy(ENTITY_ID.desc())
+                    .limit(1)
+                    .fetchOne(ENTITY_ID);
+            long nextEntityId = Math.max(5L, largest == null ? 5L : largest + 1L);
+
+            boolean changesCurrent = changes.stream().anyMatch(FormationChange::current);
+            OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+            if (changesCurrent) {
+                transaction.update(FORMATIONS)
+                        .set(IS_CURRENT, false)
+                        .set(UPDATED_AT, now)
+                        .where(PLAYER_UID.eq(uid))
+                        .execute();
+            }
+
+            for (FormationChange change : changes) {
+                transaction.insertInto(FORMATIONS)
+                        .columns(PLAYER_UID, FORMATION_INDEX, FORMATION_NAME, CURRENT_ROLE_ID, IS_CURRENT)
+                        .values(
+                                uid,
+                                (short) change.index(),
+                                blankToNull(change.name()),
+                                change.currentRoleId(),
+                                change.current())
+                        .onConflict(PLAYER_UID, FORMATION_INDEX)
+                        .doUpdate()
+                        .set(FORMATION_NAME, blankToNull(change.name()))
+                        .set(CURRENT_ROLE_ID, change.currentRoleId())
+                        .set(IS_CURRENT, change.current())
+                        .set(UPDATED_AT, now)
+                        .execute();
+                transaction.deleteFrom(FORMATION_SLOTS)
+                        .where(PLAYER_UID.eq(uid).and(FORMATION_INDEX.eq((short) change.index())))
+                        .execute();
+                for (int slot = 0; slot < change.roleIds().size(); slot++) {
+                    int roleId = change.roleIds().get(slot);
+                    long entityId = -1L;
+                    if (change.current()) {
+                        Long known = knownEntityIds.get(roleId);
+                        if (known == null) {
+                            known = nextEntityId++;
+                            knownEntityIds.put(roleId, known);
+                        }
+                        entityId = known;
+                    }
+                    transaction.insertInto(FORMATION_SLOTS)
+                            .columns(
+                                    PLAYER_UID, FORMATION_INDEX, SLOT_INDEX, ROLE_ID,
+                                    ENTITY_ID, ON_STAGE_WITHOUT_CONTROL)
+                            .values(uid, (short) change.index(), (short) slot, roleId, entityId, false)
+                            .execute();
+                }
+            }
+        });
+    }
+
     public void switchCurrentRole(long uid, int formationIndex, int roleId) {
         database.transaction(configuration -> {
             DSLContext transaction = configuration.dsl();
@@ -385,5 +497,13 @@ public class AssetTransactionService {
 
     private static AssetException conflict(String code, String message) {
         return new AssetException(HttpStatus.CONFLICT, code, message);
+    }
+
+    public record FormationChange(
+            int index,
+            String name,
+            int currentRoleId,
+            boolean current,
+            List<Integer> roleIds) {
     }
 }
