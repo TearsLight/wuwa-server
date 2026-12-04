@@ -18,7 +18,7 @@
 - `data/` 目录（**必需**，不随仓库提交，待项目稳定后提供此些文件的压缩包）：
   - `data/BinData/`：3.7 BinData
   - `data/cfg/`：客户端配置 `index/`、`key`、`iv`
-
+- [单击此处下载，当前版本 3.7](https://download.imzako.com/wuwa-server/data.zip)  
 在项目根目录创建 `.env`：
 
 ```ini
