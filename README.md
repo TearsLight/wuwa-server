@@ -72,7 +72,6 @@ powershell -ExecutionPolicy Bypass -File .\start.ps1
 
 **高优先级**
 
-- 人物位置自动存档有误，默认位置会出现穿模
 - 地图不刷怪物、NPC 和 Boss
 - 编队中的成员无法出战
 - 点击「飞讯」「索拉指南」「合成」会卡死，只能手动关闭游戏
@@ -80,7 +79,6 @@ powershell -ExecutionPolicy Bypass -File .\start.ps1
 
 **中优先级**
 
-- 地图上未解锁的小型信标、中枢信标无法交互
 - 数据坞、声骸图鉴为空；数据融合/数据重构存在异常
 - 科考摩托的扩展模块、改装任务、外观异常
 - 万物图鉴黑屏
@@ -88,7 +86,6 @@ powershell -ExecutionPolicy Bypass -File .\start.ps1
 
 **低优先级**
 
-- 唤取、成就等界面存在 dnt / 未本地化文本
 - 共鸣者技能外的部分功能、先约电台未实现
 
 **其他**
