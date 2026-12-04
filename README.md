@@ -56,6 +56,12 @@ powershell -ExecutionPolicy Bypass -File .\start.ps1
 产物 `target/client-patch/rr_fixes_100_p.pak`，需要放到客户端
 `Client/Content/Paks/rr_fixes_100_p.pak`（覆盖前先关闭游戏）。
 
+## 可玩性
+![img_1.png](res/img_1.png)
+![img.png](res/img.png)
+![img_2.png](res/img_2.png)
+![img_3.png](res/img_3.png)
+
 ## 已验证可用的功能
 
 传送、背包、邮件、时间、拍照、好友（仅服务端数据）、编队编辑等基础功能可正常使用。

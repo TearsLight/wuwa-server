@@ -158,7 +158,7 @@ public class GachaTransactionService {
                         bucket.get(GUARANTEE_FIVE), bucket.get(GUARANTEE_FOUR));
 
         int costItemId = staticData.costItemId(gachaId, view.type());
-        int cost = view.type() == 1 ? 8 : times;
+        int cost = view.type() == 1 ? 8 : view.type() == 6 && gachaId == 5 ? 1 : times;
         Long quantity = transaction.select(QUANTITY)
                 .from(ITEMS)
                 .where(PLAYER_UID.eq(uid).and(ITEM_ID.eq(costItemId)))

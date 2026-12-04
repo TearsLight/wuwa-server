@@ -38,6 +38,7 @@ final class NativeGameStaticData {
     private final Map<Integer, Integer> mainRoleGenders;
     private final Map<Integer, CountryExploreScore> countryExploreScores;
     private final Map<Integer, TeleportTarget> teleportTargets;
+    private final List<Integer> teleporterIds;
 
     @Autowired
     NativeGameStaticData(ObjectMapper objectMapper, WuwaProperties properties) throws IOException {
@@ -124,6 +125,11 @@ final class NativeGameStaticData {
                 countryId,
                 new CountryExploreScore(scoresByCountry.getOrDefault(countryId, 0), Map.copyOf(areas))));
         countryExploreScores = Map.copyOf(countryScores);
+        teleporterIds = integerColumn(objectMapper, binData.resolve("Teleporter.json"), "Id").stream()
+                .filter(id -> id > 0)
+                .distinct()
+                .sorted()
+                .toList();
         teleportTargets = loadTeleportTargets(objectMapper, binData);
 
         if (functionIds.isEmpty() || fogIds.isEmpty() || multiMapIds.isEmpty() || mapBlockIds.isEmpty()) {
@@ -196,6 +202,10 @@ final class NativeGameStaticData {
 
     TeleportTarget teleportTarget(int teleporterId) {
         return teleportTargets.get(teleporterId);
+    }
+
+    List<Integer> teleporterIds() {
+        return teleporterIds;
     }
 
     private static Map<Integer, TeleportTarget> loadTeleportTargets(

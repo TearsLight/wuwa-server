@@ -23,6 +23,7 @@ import tools.jackson.databind.ObjectMapper;
 public class GachaStaticData {
 
     private final Map<Integer, Integer> ruleGroups = new HashMap<>();
+    private final Map<Integer, Integer> gachaSorts = new HashMap<>();
     private final Map<Integer, List<Integer>> poolsByGacha = new HashMap<>();
     private final Map<Integer, View> views = new HashMap<>();
     private final Map<Integer, RewardDefinition> rewards = new LinkedHashMap<>();
@@ -36,7 +37,9 @@ public class GachaStaticData {
             texturedRewards.add(node.path("Id").asInt());
         }
         for (JsonNode node : array(objectMapper, binData.resolve("Gacha.json"))) {
-            ruleGroups.put(node.path("Id").asInt(), node.path("RuleGroupId").asInt());
+            int id = node.path("Id").asInt();
+            ruleGroups.put(id, node.path("RuleGroupId").asInt());
+            gachaSorts.put(id, node.path("Sort").asInt(Integer.MAX_VALUE));
         }
 
         Map<Integer, List<PoolOrder>> orderedPools = new HashMap<>();
@@ -54,6 +57,9 @@ public class GachaStaticData {
             views.put(id, new View(
                     id,
                     node.path("Type").asInt(),
+                    node.path("SummaryTitle").asText(),
+                    node.path("SummaryDescribe").asText(),
+                    node.path("ThemeColor").asText(),
                     integers(node.path("UpList")),
                     integers(node.path("ShowIdList")),
                     integers(node.path("PreviewIdList"))));
@@ -74,6 +80,44 @@ public class GachaStaticData {
 
     public View view(int poolId) {
         return views.get(poolId);
+    }
+
+    public List<Integer> gachaIds() {
+        return ruleGroups.keySet().stream()
+                .sorted(Comparator.comparingInt((Integer id) -> familyRank(viewType(id)))
+                        .thenComparingInt(id -> subRank(viewType(id)))
+                        .thenComparingInt(id -> gachaSorts.getOrDefault(id, Integer.MAX_VALUE))
+                        .thenComparingInt(Integer::intValue))
+                .toList();
+    }
+
+    public List<Integer> pools(int gachaId) {
+        return poolsByGacha.getOrDefault(gachaId, List.of());
+    }
+
+    public boolean poolBelongsToGacha(int gachaId, int poolId) {
+        return pools(gachaId).contains(poolId);
+    }
+
+    public List<RewardDefinition> detailRewards(View view, RewardKind kind, int rarity) {
+        Set<Integer> configured = new java.util.LinkedHashSet<>();
+        configured.addAll(view.upIds());
+        configured.addAll(view.showIds());
+        configured.addAll(view.previewIds());
+        rewards.values().stream()
+                .filter(reward -> reward.kind() == kind && reward.rarity() == rarity)
+                .map(RewardDefinition::itemId)
+                .forEach(configured::add);
+        return configured.stream()
+                .map(rewards::get)
+                .filter(java.util.Objects::nonNull)
+                .filter(reward -> reward.kind() == kind && reward.rarity() == rarity)
+                .filter(reward -> rarity != 3 || reward.kind() == RewardKind.WEAPON)
+                .toList();
+    }
+
+    public boolean isUp(View view, int itemId) {
+        return view.upIds().contains(itemId) || view.showIds().contains(itemId);
     }
 
     public RewardDefinition reward(int itemId) {
@@ -130,6 +174,27 @@ public class GachaStaticData {
 
     public boolean featuredView(int viewType) {
         return isFeatured(viewType);
+    }
+
+    private int viewType(int gachaId) {
+        View view = view(firstPool(gachaId));
+        return view == null ? 0 : view.type();
+    }
+
+    private static int familyRank(int type) {
+        return switch (type) {
+            case 2, 7, 9, 11 -> 10;
+            case 3, 8, 10, 12 -> 20;
+            case 1 -> 30;
+            case 6 -> 40;
+            case 4 -> 50;
+            case 5 -> 60;
+            default -> 100;
+        };
+    }
+
+    private static int subRank(int type) {
+        return type == 11 || type == 12 ? 1 : 0;
     }
 
     private List<Integer> standardFiveStarCandidates(int viewType) {
@@ -201,7 +266,15 @@ public class GachaStaticData {
     public record RewardDefinition(int itemId, RewardKind kind, int rarity) {
     }
 
-    public record View(int id, int type, List<Integer> upIds, List<Integer> showIds, List<Integer> previewIds) {
+    public record View(
+            int id,
+            int type,
+            String summaryTitle,
+            String summaryDescription,
+            String themeColor,
+            List<Integer> upIds,
+            List<Integer> showIds,
+            List<Integer> previewIds) {
     }
 
     private record PoolOrder(int id, int sort) {

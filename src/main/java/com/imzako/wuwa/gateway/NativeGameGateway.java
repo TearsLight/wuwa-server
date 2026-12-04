@@ -39,6 +39,7 @@ public final class NativeGameGateway implements SmartLifecycle {
     private final GameLoginBridge loginBridge;
     private final NativePlayerSnapshotService playerSnapshots;
     private final NativeGameStaticData staticData;
+    private final NativeGachaService gachaService;
     private final NativeReconnectRegistry reconnectRegistry;
     private final String host;
     private final int port;
@@ -56,6 +57,7 @@ public final class NativeGameGateway implements SmartLifecycle {
             GameLoginBridge loginBridge,
             NativePlayerSnapshotService playerSnapshots,
             NativeGameStaticData staticData,
+            NativeGachaService gachaService,
             NativeReconnectRegistry reconnectRegistry,
             @Value("${wuwa.gateway-host}") String host,
             @Value("${wuwa.gateway-port}") int port,
@@ -63,6 +65,7 @@ public final class NativeGameGateway implements SmartLifecycle {
         this.loginBridge = loginBridge;
         this.playerSnapshots = playerSnapshots;
         this.staticData = staticData;
+        this.gachaService = gachaService;
         this.reconnectRegistry = reconnectRegistry;
         this.host = host;
         this.port = port;
@@ -160,6 +163,7 @@ public final class NativeGameGateway implements SmartLifecycle {
                 loginBridge::consume,
                 playerSnapshots,
                 staticData,
+                gachaService,
                 reconnectRegistry);
         sessions.put(conversationId, session);
 

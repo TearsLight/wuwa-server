@@ -25,6 +25,12 @@ public class PlayerPersistenceService {
     private static final Field<Integer> LEVEL = field("level", Integer.class);
     private static final Field<Long> PLAYER_UID = field("player_uid", Long.class);
     private static final Field<Integer> INSTANCE_ID = field("instance_id", Integer.class);
+    private static final Field<Double> POSITION_X = field("position_x", Double.class);
+    private static final Field<Double> POSITION_Y = field("position_y", Double.class);
+    private static final Field<Double> POSITION_Z = field("position_z", Double.class);
+    private static final Field<Double> ROTATION_X = field("rotation_x", Double.class);
+    private static final Field<Double> ROTATION_Y = field("rotation_y", Double.class);
+    private static final Field<Double> ROTATION_Z = field("rotation_z", Double.class);
     private static final Field<Long> ASSET_PLAYER_UID = field("player_uid", Long.class);
     private static final Field<String> CURRENCY_CODE = field("currency_code", String.class);
     private static final Field<Integer> CURRENCY_ITEM_ID = field("item_id", Integer.class);
@@ -56,8 +62,11 @@ public class PlayerPersistenceService {
                 .execute();
 
         database.insertInto(LAST_SCENES)
-                .columns(PLAYER_UID, INSTANCE_ID)
-                .values(uid, 8)
+                .columns(
+                        PLAYER_UID, INSTANCE_ID,
+                        POSITION_X, POSITION_Y, POSITION_Z,
+                        ROTATION_X, ROTATION_Y, ROTATION_Z)
+                .values(uid, 8, -143_200.0, 63_380.0, 7_610.0, 0.0, 45.0, 0.0)
                 .onConflict(PLAYER_UID)
                 .doNothing()
                 .execute();

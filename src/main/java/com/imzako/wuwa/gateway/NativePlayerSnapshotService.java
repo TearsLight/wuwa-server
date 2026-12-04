@@ -21,6 +21,12 @@ import com.imzako.wuwa.assets.AssetTransactionService;
 @Service
 public class NativePlayerSnapshotService {
 
+    private static final int DEFAULT_INSTANCE_ID = 8;
+    private static final double DEFAULT_POSITION_X = -143_200.0;
+    private static final double DEFAULT_POSITION_Y = 63_380.0;
+    private static final double DEFAULT_POSITION_Z = 7_610.0;
+    private static final double DEFAULT_YAW = 45.0;
+
     private static final Table<?> PLAYERS = table("players");
     private static final Table<?> LAST_SCENES = table("player_last_scene");
     private static final Table<?> FORMATIONS = table("formations");
@@ -333,18 +339,26 @@ public class NativePlayerSnapshotService {
                 .orderBy(MAP_TRACK_MARK_ID)
                 .fetch(MAP_TRACK_MARK_ID);
 
+        int instanceId = valueOr(player.get(INSTANCE_ID), DEFAULT_INSTANCE_ID);
+        Double storedX = player.get(POSITION_X);
+        Double storedY = player.get(POSITION_Y);
+        Double storedZ = player.get(POSITION_Z);
+        boolean missingOrInvalidPosition = storedX == null || storedY == null || storedZ == null
+                || !Double.isFinite(storedX) || !Double.isFinite(storedY) || !Double.isFinite(storedZ)
+                || (instanceId == DEFAULT_INSTANCE_ID && storedX == 0.0 && storedY == 0.0 && storedZ == 0.0);
+
         return new PlayerSnapshot(
                 uid,
                 player.get(DISPLAY_NAME),
                 valueOr(player.get(LEVEL), 1),
                 zonInteger(player.get(PLAYER_BASIC_ZON), "sex", 0),
                 zonInteger(player.get(PLAYER_BASIC_ZON), "selected_main_role_id", 0),
-                valueOr(player.get(INSTANCE_ID), 8),
-                valueOr(player.get(POSITION_X), 0.0),
-                valueOr(player.get(POSITION_Y), 0.0),
-                valueOr(player.get(POSITION_Z), 0.0),
+                instanceId,
+                missingOrInvalidPosition ? DEFAULT_POSITION_X : storedX,
+                missingOrInvalidPosition ? DEFAULT_POSITION_Y : storedY,
+                missingOrInvalidPosition ? DEFAULT_POSITION_Z : storedZ,
                 valueOr(player.get(ROTATION_X), 0.0),
-                valueOr(player.get(ROTATION_Y), 0.0),
+                valueOr(player.get(ROTATION_Y), missingOrInvalidPosition ? DEFAULT_YAW : 0.0),
                 valueOr(player.get(ROTATION_Z), 0.0),
                 player.get(SCENE_INSTANCE_RAW),
                 formationIndex,
@@ -564,7 +578,8 @@ public class NativePlayerSnapshotService {
         String replacement = matcher.group(1)
                 + "\n            " + snapshot.x() + ",\n            " + snapshot.y() + ",\n            " + snapshot.z() + ","
                 + matcher.group(2)
-                + "\n            " + snapshot.pitch() + ",\n            " + snapshot.yaw() + ",\n            " + snapshot.roll();
+                // Zig stores SceneInstance.Player.rotation as Roll, Pitch, Yaw.
+                + "\n            " + snapshot.roll() + ",\n            " + snapshot.pitch() + ",\n            " + snapshot.yaw();
         return matcher.replaceFirst(Matcher.quoteReplacement(replacement));
     }
 

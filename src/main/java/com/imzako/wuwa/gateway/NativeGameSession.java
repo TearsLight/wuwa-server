@@ -4,16 +4,22 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.channels.DatagramChannel;
+import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.Function;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import com.imzako.wuwa.assets.AssetException;
+import com.imzako.wuwa.assets.GachaStaticData;
+import com.imzako.wuwa.assets.GachaTransactionService;
 
 import io.jpower.kcp.netty.Kcp;
 import io.netty.buffer.ByteBuf;
@@ -141,6 +147,20 @@ final class NativeGameSession implements AutoCloseable {
     private static final int DARK_COAST_DELIVERY_RESPONSE = 20782;
     private static final int INFR_V2_INFO_REQUEST = 21305;
     private static final int INFR_V2_INFO_RESPONSE = 17321;
+    private static final int GACHA_INFO_REQUEST = 28888;
+    private static final int GACHA_INFO_RESPONSE = 18695;
+    private static final int GACHA_REQUEST = 25270;
+    private static final int GACHA_RESPONSE = 19056;
+    private static final int GACHA_USE_POOL_REQUEST = 21879;
+    private static final int GACHA_USE_POOL_RESPONSE = 25952;
+    private static final int GACHA_POOL_DETAIL_REQUEST = 28380;
+    private static final int GACHA_POOL_DETAIL_RESPONSE = 26540;
+    private static final int WEAPON_ITEM_ADD_NOTIFY = 24339;
+
+    private static final int ERR_GACHA_POOL_CONFIG_NOT_FOUND = 1_400_031;
+    private static final int ERR_GACHA_POOL_NOT_BELONG_TO_GACHA = 1_400_035;
+    private static final int ERR_GACHA_TIMES_NOT_SUPPORTED = 1_400_037;
+    private static final int ERR_COUPON_NOT_ENOUGH = 1_400_068;
 
     private static final int[] EMPTY_INITIAL_PUSHES = {
             18981, 22077, 27555, 15335, 19044,
@@ -159,6 +179,7 @@ final class NativeGameSession implements AutoCloseable {
     private final Function<String, Long> ticketConsumer;
     private final NativePlayerSnapshotService playerSnapshots;
     private final NativeGameStaticData staticData;
+    private final NativeGachaService gachaService;
     private final NativeReconnectRegistry reconnectRegistry;
     private final long startedAtNanos = System.nanoTime();
 
@@ -187,6 +208,7 @@ final class NativeGameSession implements AutoCloseable {
             Function<String, Long> ticketConsumer,
             NativePlayerSnapshotService playerSnapshots,
             NativeGameStaticData staticData,
+            NativeGachaService gachaService,
             NativeReconnectRegistry reconnectRegistry) {
         this.conversationId = conversationId;
         this.remote = remote;
@@ -195,6 +217,7 @@ final class NativeGameSession implements AutoCloseable {
         this.ticketConsumer = ticketConsumer;
         this.playerSnapshots = playerSnapshots;
         this.staticData = staticData;
+        this.gachaService = gachaService;
         this.reconnectRegistry = reconnectRegistry;
         this.kcp = new Kcp(conversationId, this::writeDatagram);
         // Match zigrika's KCP defaults. The library used here otherwise limits
@@ -385,6 +408,10 @@ final class NativeGameSession implements AutoCloseable {
             case TOWER_SEASON_UPDATE_REQUEST -> handleTowerSeasonUpdate(request);
             case DARK_COAST_DELIVERY_REQUEST -> handleDarkCoastDelivery(request);
             case INFR_V2_INFO_REQUEST -> handleInfrV2Info(request);
+            case GACHA_INFO_REQUEST -> handleGachaInfo(request);
+            case GACHA_REQUEST -> handleGacha(request);
+            case GACHA_USE_POOL_REQUEST -> handleGachaUsePool(request);
+            case GACHA_POOL_DETAIL_REQUEST -> handleGachaPoolDetail(request);
             default -> {
                 Integer responseId = RequestResponseTable.responseId(request.messageId());
                 if (responseId != null) {
@@ -710,10 +737,11 @@ final class NativeGameSession implements AutoCloseable {
 
     private void handleTeleportData(GameFrame request) throws IOException {
         ProtoWire.Writer response = ProtoWire.writer();
-        if (playerSnapshot != null) {
-            for (int teleporterId : playerSnapshot.teleporterIds()) {
-                response.integer(7, teleporterId);
-            }
+        // The original Zig service exposes every configured teleporter here.
+        // The client uses this list to make both small and central beacons
+        // interactable; database progress is still recorded when one is used.
+        for (int teleporterId : staticData.teleporterIds()) {
+            response.integer(7, teleporterId);
         }
         respond(request.rpcId(), TELEPORT_DATA_RESPONSE, response.toByteArray());
     }
@@ -910,7 +938,8 @@ final class NativeGameSession implements AutoCloseable {
         for (byte[] movingEntity : ProtoWire.messages(payload, 12)) {
             long entityId = ProtoWire.integer(movingEntity, 1);
             boolean controlledRole = playerSnapshot.roles().stream()
-                    .anyMatch(role -> role.entityId() == entityId);
+                    .anyMatch(role -> role.roleId() == playerSnapshot.currentRole()
+                            && role.entityId() == entityId);
             if (!controlledRole) {
                 continue;
             }
@@ -924,13 +953,20 @@ final class NativeGameSession implements AutoCloseable {
                 continue;
             }
             byte[] rotation = ProtoWire.bytes(lastSample, 3);
-            double rotationX = rotation.length == 0 ? playerSnapshot.pitch() : ProtoWire.float32(rotation, 3);
-            double rotationY = rotation.length == 0 ? playerSnapshot.yaw() : ProtoWire.float32(rotation, 1);
-            double rotationZ = rotation.length == 0 ? playerSnapshot.roll() : ProtoWire.float32(rotation, 2);
+            double x = ProtoWire.float32(location, 1);
+            double y = ProtoWire.float32(location, 2);
+            double z = ProtoWire.float32(location, 3);
+            if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)
+                    || (x == 0.0 && y == 0.0 && z == 0.0)) {
+                continue;
+            }
+            double rotationX = rotation.length == 0 ? playerSnapshot.pitch() : ProtoWire.float32(rotation, 1);
+            double rotationY = rotation.length == 0 ? playerSnapshot.yaw() : ProtoWire.float32(rotation, 2);
+            double rotationZ = rotation.length == 0 ? playerSnapshot.roll() : ProtoWire.float32(rotation, 3);
             playerSnapshot = playerSnapshot.withTransform(
-                    ProtoWire.float32(location, 1),
-                    ProtoWire.float32(location, 2),
-                    ProtoWire.float32(location, 3),
+                    x,
+                    y,
+                    z,
                     rotationX,
                     rotationY,
                     rotationZ);
@@ -1153,6 +1189,237 @@ final class NativeGameSession implements AutoCloseable {
                 request.rpcId(),
                 INFR_V2_INFO_RESPONSE,
                 ProtoWire.writer().message(9, infrInfo).toByteArray());
+    }
+
+    private void handleGachaInfo(GameFrame request) throws IOException {
+        ProtoWire.Writer response = ProtoWire.writer();
+        if (playerUid != null) {
+            GachaStaticData data = gachaService.staticData();
+            for (NativeGachaService.Banner banner : gachaService.banners(playerUid)) {
+                GachaStaticData.View selected = data.view(banner.poolId());
+                if (selected == null) {
+                    continue;
+                }
+                ProtoWire.Writer info = ProtoWire.writer()
+                        .integer(1, banner.gachaId())
+                        .integer(2, banner.dailyPulls())
+                        .integer(3, banner.totalPulls())
+                        .integer(4, data.costItemId(banner.gachaId(), selected.type()))
+                        .integer(6, banner.poolId())
+                        .string(12, gachaResourcesId(selected.type()));
+                appendGachaConsumes(info, banner.gachaId(), selected.type());
+                for (int poolId : data.pools(banner.gachaId())) {
+                    GachaStaticData.View view = data.view(poolId);
+                    if (view != null) {
+                        info.message(7, gachaPoolInfo(view));
+                    }
+                }
+                response.message(1, info.toByteArray());
+            }
+        }
+        response.integerPresent(14, -1);
+        respond(request.rpcId(), GACHA_INFO_RESPONSE, response.toByteArray());
+    }
+
+    private void handleGachaUsePool(GameFrame request) throws IOException {
+        if (playerUid == null) {
+            respond(request.rpcId(), GACHA_USE_POOL_RESPONSE,
+                    ProtoWire.writer().integer(15, ERR_GACHA_POOL_CONFIG_NOT_FOUND).toByteArray());
+            return;
+        }
+        int gachaId = Math.toIntExact(ProtoWire.integer(request.payload(), 1));
+        int poolId = Math.toIntExact(ProtoWire.integer(request.payload(), 9));
+        int error = gachaService.selectPool(playerUid, gachaId, poolId)
+                ? 0
+                : ERR_GACHA_POOL_NOT_BELONG_TO_GACHA;
+        respond(request.rpcId(), GACHA_USE_POOL_RESPONSE,
+                ProtoWire.writer().integer(15, error).toByteArray());
+    }
+
+    private void handleGachaPoolDetail(GameFrame request) throws IOException {
+        int poolId = Math.toIntExact(ProtoWire.integer(request.payload(), 5));
+        GachaStaticData data = gachaService.staticData();
+        GachaStaticData.View view = data.view(poolId);
+        if (view == null) {
+            respond(request.rpcId(), GACHA_POOL_DETAIL_RESPONSE,
+                    ProtoWire.writer().integer(2, ERR_GACHA_POOL_CONFIG_NOT_FOUND).toByteArray());
+            return;
+        }
+
+        ProtoWire.Writer detail = ProtoWire.writer()
+                .string(1, displayGachaText(view.summaryDescription(), gachaPoolDescription(view.type())))
+                .string(7, "5-Star Convene Items")
+                .string(8, "Featured 5-Star")
+                .string(9, "4-Star Convene Items")
+                .string(10, "Featured 4-Star")
+                .string(11, "3-Star Convene Items")
+                .string(12, "Available 3-Star");
+        appendGachaDetailItems(detail, 2, data, view, GachaStaticData.RewardKind.ROLE, 5);
+        appendGachaDetailItems(detail, 3, data, view, GachaStaticData.RewardKind.WEAPON, 5);
+        appendGachaDetailItems(detail, 4, data, view, GachaStaticData.RewardKind.ROLE, 4);
+        appendGachaDetailItems(detail, 5, data, view, GachaStaticData.RewardKind.WEAPON, 4);
+        appendGachaDetailItems(detail, 6, data, view, GachaStaticData.RewardKind.WEAPON, 3);
+        respond(request.rpcId(), GACHA_POOL_DETAIL_RESPONSE,
+                ProtoWire.writer().message(7, detail.toByteArray()).toByteArray());
+    }
+
+    private void handleGacha(GameFrame request) throws IOException {
+        if (playerUid == null) {
+            respond(request.rpcId(), GACHA_RESPONSE,
+                    ProtoWire.writer().integer(12, ERR_GACHA_POOL_CONFIG_NOT_FOUND).toByteArray());
+            return;
+        }
+        int gachaId = Math.toIntExact(ProtoWire.integer(request.payload(), 13));
+        int times = Math.toIntExact(ProtoWire.integer(request.payload(), 3));
+        if (times != 1 && times != 10) {
+            respond(request.rpcId(), GACHA_RESPONSE,
+                    ProtoWire.writer().integer(12, ERR_GACHA_TIMES_NOT_SUPPORTED).toByteArray());
+            return;
+        }
+        UUID requestId = UUID.nameUUIDFromBytes(("native-gacha:"
+                + playerUid + ':' + conversationId + ':' + request.rpcId() + ':' + gachaId + ':' + times)
+                .getBytes(StandardCharsets.UTF_8));
+        try {
+            GachaTransactionService.GachaResult result =
+                    gachaService.pull(playerUid, requestId, gachaId, times);
+            ProtoWire.Writer response = ProtoWire.writer();
+            for (GachaTransactionService.PullReward reward : result.rewards()) {
+                byte[] gachaReward = ProtoWire.writer()
+                        .integer(1, reward.itemId())
+                        .integer(2, 1)
+                        .toByteArray();
+                response.message(9, ProtoWire.writer().message(1, gachaReward).toByteArray());
+            }
+
+            playerSnapshot = playerSnapshots.load(playerUid);
+            push(NORMAL_ITEM_UPDATE_NOTIFY, normalItems(playerSnapshot, 4, true));
+            push(ROLE_LIST_NOTIFY, roleList(playerSnapshot));
+            pushNewGachaWeapons(result);
+            respond(request.rpcId(), GACHA_RESPONSE, response.toByteArray());
+        } catch (AssetException exception) {
+            int error = switch (exception.code()) {
+                case "INVALID_GACHA_REQUEST", "NOVICE_TEN_PULL_ONLY" -> ERR_GACHA_TIMES_NOT_SUPPORTED;
+                case "INSUFFICIENT_GACHA_ITEM" -> ERR_COUPON_NOT_ENOUGH;
+                default -> ERR_GACHA_POOL_CONFIG_NOT_FOUND;
+            };
+            respond(request.rpcId(), GACHA_RESPONSE,
+                    ProtoWire.writer().integer(12, error).toByteArray());
+        }
+    }
+
+    private void pushNewGachaWeapons(GachaTransactionService.GachaResult result) throws IOException {
+        ProtoWire.Writer added = ProtoWire.writer();
+        int count = 0;
+        for (GachaTransactionService.PullReward reward : result.rewards()) {
+            if (!"WEAPON".equals(reward.kind()) || reward.instanceUid() == null) {
+                continue;
+            }
+            NativePlayerSnapshotService.Weapon weapon = playerSnapshot.weapons().stream()
+                    .filter(candidate -> candidate.weaponUid() == reward.instanceUid())
+                    .findFirst()
+                    .orElse(null);
+            if (weapon != null) {
+                added.message(11, weaponItem(weapon));
+                count++;
+            }
+        }
+        if (count != 0) {
+            push(WEAPON_ITEM_ADD_NOTIFY, added.toByteArray());
+        }
+    }
+
+    private static void appendGachaConsumes(ProtoWire.Writer info, int gachaId, int viewType) {
+        if (viewType == 1) {
+            info.message(5, ProtoWire.writer().integer(1, 10).integer(2, 8).toByteArray());
+        } else if (viewType == 6 && gachaId == 5) {
+            info.message(5, ProtoWire.writer().integer(1, 1).integer(2, 1).toByteArray());
+        } else {
+            info.message(5, ProtoWire.writer().integer(1, 1).integer(2, 1).toByteArray());
+            info.message(5, ProtoWire.writer().integer(1, 10).integer(2, 10).toByteArray());
+        }
+    }
+
+    private static byte[] gachaPoolInfo(GachaStaticData.View view) {
+        ProtoWire.Writer pool = ProtoWire.writer()
+                .integer(1, view.id())
+                .string(4, displayGachaText(view.summaryTitle(), gachaPoolTitle(view.type())))
+                .string(5, displayGachaText(view.summaryDescription(), gachaPoolDescription(view.type())))
+                .integer(6, view.type())
+                .string(7, view.themeColor());
+        view.showIds().forEach(id -> pool.integer(8, id));
+        view.upIds().forEach(id -> pool.integer(9, id));
+        view.previewIds().forEach(id -> pool.integer(10, id));
+        return pool.toByteArray();
+    }
+
+    private static void appendGachaDetailItems(
+            ProtoWire.Writer detail,
+            int field,
+            GachaStaticData data,
+            GachaStaticData.View view,
+            GachaStaticData.RewardKind kind,
+            int rarity) {
+        for (GachaStaticData.RewardDefinition reward : data.detailRewards(view, kind, rarity)) {
+            detail.message(field, ProtoWire.writer()
+                    .integer(1, reward.itemId())
+                    .bool(2, data.isUp(view, reward.itemId()))
+                    .toByteArray());
+        }
+    }
+
+    private static String displayGachaText(String configured, String fallback) {
+        return configured == null || configured.isBlank()
+                || configured.startsWith("Text_")
+                || configured.toUpperCase(java.util.Locale.ROOT).contains("DNT")
+                ? fallback
+                : configured;
+    }
+
+    private static String gachaPoolTitle(int type) {
+        return switch (type) {
+            case 1 -> "Novice Convene";
+            case 2, 7, 9, 11 -> "Featured Resonator Convene";
+            case 3, 8, 10, 12 -> "Featured Weapon Convene";
+            case 4 -> "Standard Resonator Convene";
+            case 5 -> "Standard Weapon Convene";
+            case 6 -> "Beginner's Choice Convene";
+            default -> "Convene";
+        };
+    }
+
+    private static String gachaPoolDescription(int type) {
+        return switch (type) {
+            case 1 -> "Novice Convene";
+            case 2, 7, 9, 11 -> "Every 10 Convenes guarantees a\n4-Star or above item.\n"
+                    + "A 5-Star Character is guaranteed\nwithin 80 Convenes.";
+            case 3, 8, 10, 12 -> "Featured Weapon Convene Event";
+            case 4 -> "Standard Resonator Convene";
+            case 5 -> "Standard Weapon Convene";
+            case 6 -> "Beginner's Choice Convene";
+            default -> "Convene Event";
+        };
+    }
+
+    private static String gachaResourcesId(int type) {
+        return switch (type) {
+            case 2, 7, 9, 11 -> "UiItem_RoleUpGachaPool";
+            case 3, 8, 10, 12 -> "UiItem_WeaponGachaPool";
+            case 1 -> "UiItem_NewPlayerGachaPool";
+            default -> "UiItem_BaseGachaPool";
+        };
+    }
+
+    private static byte[] weaponItem(NativePlayerSnapshotService.Weapon weapon) {
+        return ProtoWire.writer()
+                .integer(1, weapon.itemId())
+                .integer(2, weapon.weaponUid())
+                .integer(3, weapon.functionValue())
+                .integer(4, weapon.level())
+                .integer(5, weapon.experience())
+                .integer(6, weapon.breach())
+                .integer(7, weapon.resonanceLevel())
+                .integer(8, weapon.equippedRoleId())
+                .toByteArray();
     }
 
     private void handleCombatSendPack(GameFrame request) throws IOException {
@@ -1689,9 +1956,9 @@ final class NativeGameSession implements AutoCloseable {
 
     private static byte[] rotation(NativePlayerSnapshotService.PlayerSnapshot snapshot) {
         return ProtoWire.writer()
-                .float32(1, snapshot.yaw())
-                .float32(2, snapshot.roll())
-                .float32(3, snapshot.pitch())
+                .float32(1, snapshot.pitch())
+                .float32(2, snapshot.yaw())
+                .float32(3, snapshot.roll())
                 .toByteArray();
     }
 

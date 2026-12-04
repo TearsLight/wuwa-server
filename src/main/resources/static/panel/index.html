@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="dark">
-    <title>服务端控制面板</title>
+    <title>控制面板</title>
     <link rel="stylesheet" href="/panel/styles.css">
     <script src="/panel/app.js" defer></script>
 </head>
@@ -15,15 +15,15 @@
     <header class="topbar">
         <a class="brand" href="/" aria-label="返回控制面板首页">
             <span class="brand-mark" aria-hidden="true">W</span>
-            <span><strong>WUWA SERVER</strong><small>LOCAL CONTROL PLANE</small></span>
+            <span><strong>Wuwa-Server</strong><small>控制面板</small></span>
         </a>
-        <div class="node-state"><span></span> 控制面板在线 · 8800</div>
+        <div class="node-state"><span></span>后端连接正常</div>
     </header>
 
     <main>
         <section id="auth-view" class="auth-layout">
             <div class="intro">
-                <p class="intro-copy">注册后由 PostgreSQL 分配唯一 UID。账户、玩家身份和最后场景保持同步，密码仅保存 BCrypt 哈希。</p>
+                <p class="intro-copy">注册后由 PostgreSQL 分配唯一 UID。保持同步，密码保存 BCrypt 哈希。</p>
                 <div class="route-line" aria-label="服务链路">
                     <span>WEB</span><i></i><span>POSTGRESQL</span><i></i><span>GAME</span>
                 </div>
@@ -63,30 +63,30 @@
         <section id="dashboard-view" class="dashboard hidden">
             <div class="dashboard-heading">
                 <div>
-                    <p class="eyebrow">ACCOUNT CONNECTED</p>
-                    <h1>服务端控制面板</h1>
+                    <h1>控制面板</h1>
                 </div>
                 <button id="logout-button" class="ghost-button" type="button">退出登录</button>
             </div>
 
             <div class="status-grid">
                 <article class="status-card accent-card">
-                    <div class="status-index">01</div><span class="status-label">账户状态</span>
+                    <span class="status-label">账户状态</span>
                     <strong>已连接</strong><p id="account-email">—</p>
                 </article>
                 <article class="status-card">
-                    <div class="status-index">02</div><span class="status-label">数据持久化</span>
-                    <strong>PostgreSQL</strong><p><span class="live-dot"></span> 玩家、场景与坐标同步</p>
+                    <span class="status-label">数据持久化</span>
+                    <strong>PostgreSQL</strong>
                 </article>
                 <article class="status-card">
-                    <div class="status-index">03</div><span class="status-label">游戏网关</span>
-                    <strong>13100 / UDP</strong><p id="gateway-status">正在检查 Java 原生网关…</p>
+                    <span class="status-label">游戏网关</span>
+                    <strong>13100 / UDP</strong>
+                    <p id="gateway-status">正在检查 Java 原生网关…</p>
                 </article>
             </div>
 
             <section class="identity-panel">
-                <span>当前身份</span><h2 id="identity-email">—</h2>
-                <p>该 UID 由数据库唯一分配。Java 网关直接消费数据库登录票据；现有基础信息、场景与资产兼容快照仍可导入 PostgreSQL。</p>
+                <h2 id="identity-email">—</h2>
+                <p>该 UID 由数据库唯一分配。现有基础信息、场景与资产兼容快照导入 PostgreSQL</p>
             </section>
 
             <section class="asset-panel" aria-labelledby="asset-heading">
@@ -171,7 +171,5 @@
     <aside id="uid-badge" class="uid-badge hidden" aria-live="polite">
         <span>PLAYER UID</span><strong id="uid-value">—</strong>
     </aside>
-
-    <footer><span>WUWA SERVER · JAVA 21</span><span>CONTROL PLANE / LOCAL</span></footer>
 </body>
 </html>
